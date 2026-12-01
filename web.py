@@ -22,6 +22,7 @@ from auth import (
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 COOKIE_NAME = "nw_session"
+MAX_BODY_BYTES = 16 * 1024
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -40,6 +41,7 @@ class NetWatchHandler(BaseHTTPRequestHandler):
     store = None       # injetado
     info: dict = {}    # injetado
     cfg: dict = {}     # injetado
+    timeout = 15       # segundos sem dados antes de fechar a conexao
 
     # ------------------------------------------------------------------ helpers
 
@@ -97,13 +99,26 @@ class NetWatchHandler(BaseHTTPRequestHandler):
             return
         self._send(code, body, "text/html; charset=utf-8")
 
-    def _read_json(self) -> dict:
+    def _content_length(self) -> int | None:
+        """Tamanho declarado do corpo; None se for invalido, negativo ou maior que o teto."""
+        raw = (self.headers.get("Content-Length") or "").strip()
+        if not raw:
+            return 0
         try:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            raw = self.rfile.read(length) if length else b"{}"
-            return json.loads(raw.decode("utf-8") or "{}")
+            length = int(raw)
+        except ValueError:
+            return None
+        return length if 0 <= length <= MAX_BODY_BYTES else None
+
+    def _read_json(self) -> dict:
+        length = self._content_length()
+        if not length:
+            return {}
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
         except (ValueError, OSError):
             return {}
+        return data if isinstance(data, dict) else {}
 
     def _unauthorized(self, api: bool) -> None:
         if api:
@@ -221,6 +236,14 @@ class NetWatchHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if self._content_length() is None:
+            self._json(
+                {"error": f"corpo invalido ou maior que {MAX_BODY_BYTES} bytes"},
+                413,
+                extra={"Connection": "close"},
+            )
+            return
 
         if path == "/api/login":
             self._login()

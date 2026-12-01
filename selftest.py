@@ -18,7 +18,7 @@ import urllib.request
 from auth import hash_password, verify_password
 from db import Store
 from dns_proxy import DNSServer, parse_question
-from web import make_server
+from web import MAX_BODY_BYTES, NetWatchHandler, make_server
 
 BASE_URL = "http://127.0.0.1:8099"
 PASSWORD = "SenhaForte123"
@@ -48,6 +48,29 @@ def call(opener, path: str, payload: dict | None = None):
             return res.status, res.read(), dict(res.headers)
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(), dict(exc.headers)
+
+
+def raw_request(head: bytes, timeout: float = 5.0) -> bytes:
+    """Manda uma requisicao crua e devolve o que o servidor responder ate fechar."""
+    with socket.create_connection(("127.0.0.1", 8099), timeout=timeout) as conn:
+        conn.sendall(head)
+        data = b""
+        while True:
+            chunk = conn.recv(4096)
+            if not chunk:
+                return data
+            data += chunk
+
+
+def raw_post(path: str, content_length: str, body: bytes = b"") -> tuple[int, float]:
+    """POST com Content-Length arbitrario, sem fechar o envio; devolve (status, segundos)."""
+    head = (
+        f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {content_length}\r\n\r\n"
+    ).encode() + body
+    start = time.time()
+    data = raw_request(head)
+    return int(data.split(b" ", 2)[1]), time.time() - start
 
 
 def main() -> int:
@@ -170,6 +193,28 @@ def main() -> int:
     status, _, _ = call(auth, "/api/stats")
     assert status == 401, status
     print("[ok] logout encerra a sessao")
+
+    # 9) limites do corpo e timeout (protecao contra DoS antes do login)
+    assert NetWatchHandler.timeout == 15 and MAX_BODY_BYTES == 16 * 1024
+    for length in ("-1", "2000000000", str(MAX_BODY_BYTES + 1), "abc"):
+        status, elapsed = raw_post("/api/login", length)
+        assert status == 413 and elapsed < 2, (length, status, elapsed)
+    status, _ = raw_post("/api/devices/name", "-1")
+    assert status == 413, status
+    print("[ok] Content-Length negativo, invalido ou > 16 KB -> 413 imediato")
+
+    status, body, _ = call(urllib.request.build_opener(), "/api/login", ["lista", "nao", "objeto"])
+    assert status == 401, status
+    print("[ok] corpo JSON que nao e objeto nao derruba o login")
+
+    server.RequestHandlerClass.timeout = 1
+    start = time.time()
+    raw_request(b"POST /api/login HTTP/1.1\r\nHost: 127.0.0.1", timeout=5)
+    assert time.time() - start < 4, "requisicao parada nao foi fechada"
+    status, elapsed = raw_post("/api/login", "100", b'{"password"')
+    assert status == 401 and elapsed < 4, (status, elapsed)
+    del server.RequestHandlerClass.timeout
+    print("[ok] conexao lenta e fechada pelo timeout do servidor")
 
     server.shutdown()
     server.server_close()
