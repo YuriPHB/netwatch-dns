@@ -100,6 +100,8 @@ netsh advfirewall firewall add rule name="NetWatch Painel" dir=in action=allow p
 - **Expiração** configurável (`session_hours`, padrão 12 h) e botão **Sair** que invalida a sessão no servidor.
 - **Bloqueio por força bruta**: após `login_max_attempts` (8) senhas erradas em `login_window_minutes` (10 min), o IP fica bloqueado e o evento vai para a auditoria.
 - **Troca de senha pelo painel** (botão *Senha*): pede a senha atual, valida a força, derruba as outras sessões abertas e registra na auditoria.
+- **Proteção contra requisição forjada (CSRF)**: todo POST autenticado precisa de `Content-Type: application/json` e, se o navegador mandar `Origin`, ele tem que ser igual ao endereço do painel (mesmo host e porta). Caso contrário a resposta é 403 e o evento vai para a auditoria (`post_bloqueado`).
+- **Apagar o histórico** (`POST /api/reset`) exige a senha atual no corpo (`{"password": "..."}`).
 - **Troca/reset pelo terminal**: `python app.py --set-password` (não pede a senha antiga — quem tem acesso ao console já é administrador).
 - **HTTPS opcional**: `python app.py --cert cert.pem --key key.pem` passa a servir TLS 1.2+ e marca o cookie como `Secure`. Sem certificado, o tráfego é HTTP na LAN (veja limitações).
 
@@ -116,7 +118,8 @@ Botão **Auditoria** no topo do painel. Cada evento guarda **data/hora, IP, aç�
 | `aparelho_renomeado` | nome amigável alterado |
 | `senha_alterada` / `senha_alterada_falha` | troca de senha |
 | `log_exportado` / `auditoria_exportada` | download de CSV |
-| `dados_apagados` | histórico de consultas limpo |
+| `dados_apagados` / `dados_apagados_falha` | histórico de consultas limpo (ou tentativa com senha errada) |
+| `post_bloqueado` | POST recusado por `Origin` de outro endereço ou `Content-Type` diferente de JSON |
 
 A auditoria é filtrável por ação e exportável em CSV (`/api/audit.csv`). O polling de 2,5 s do painel **não** é auditado, para não inundar o log.
 

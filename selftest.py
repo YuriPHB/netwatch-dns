@@ -35,12 +35,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def call(opener, path: str, payload: dict | None = None):
+def call(opener, path: str, payload: dict | None = None, headers: dict | None = None):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(
         BASE_URL + path,
         data=data,
-        headers={"Content-Type": "application/json"} if data else {},
+        headers=headers if headers is not None else ({"Content-Type": "application/json"} if data else {}),
         method="POST" if data is not None else "GET",
     )
     try:
@@ -148,7 +148,43 @@ def main() -> int:
     assert b"ip" in body and b"127.0.0.1" in body
     print("[ok] auditoria exportavel em CSV")
 
-    # 7) troca de senha
+    # 7) CSRF: POST autenticado exige JSON e Origin do proprio painel
+    devices_before = store.stats()
+    status, _, _ = call(auth, "/api/reset", {"password": PASSWORD}, {"Content-Type": "text/plain"})
+    assert status == 403, status
+    status, _, _ = call(auth, "/api/reset", {"password": PASSWORD}, {})
+    assert status == 403, status
+    status, _, _ = call(auth, "/api/devices/name", {"ip": "127.0.0.1", "name": "x"},
+                        {"Content-Type": "text/plain;charset=UTF-8"})
+    assert status == 403, status
+    for bad_origin in ("http://127.0.0.1:8000", "http://evil.example", "null"):
+        status, _, _ = call(auth, "/api/reset", {"password": PASSWORD},
+                            {"Content-Type": "application/json", "Origin": bad_origin})
+        assert status == 403, (bad_origin, status)
+    assert store.stats() == devices_before
+    status, _, _ = call(auth, "/api/devices/name", {"ip": "127.0.0.1", "name": "PC teste"},
+                        {"Content-Type": "application/json", "Origin": BASE_URL})
+    assert status == 200, status
+    status, body, _ = call(auth, "/api/audit?limit=50")
+    assert "post_bloqueado" in {r["action"] for r in json.loads(body)["rows"]}
+    print("[ok] POST com text/plain, sem Content-Type ou Origin de outra porta bloqueado (403)")
+
+    # 8) apagar historico exige a senha atual
+    status, _, _ = call(auth, "/api/reset", {})
+    assert status == 403, status
+    status, _, _ = call(auth, "/api/reset", {"password": "errada"})
+    assert status == 403, status
+    assert store.recent(limit=5), "historico nao deveria ter sido apagado"
+    status, _, _ = call(auth, "/api/reset", {"password": PASSWORD},
+                        {"Content-Type": "application/json", "Origin": BASE_URL})
+    assert status == 200, status
+    assert not store.recent(limit=5)
+    status, body, _ = call(auth, "/api/audit?limit=50")
+    actions = {r["action"] for r in json.loads(body)["rows"]}
+    assert {"dados_apagados", "dados_apagados_falha"} <= actions, actions
+    print("[ok] /api/reset sem senha ou com senha errada bloqueado (403); com senha apaga")
+
+    # 9) troca de senha
     status, _, _ = call(auth, "/api/password", {"current": "errada", "new": "NovaSenha456"})
     assert status == 403, status
     status, _, _ = call(auth, "/api/password", {"current": PASSWORD, "new": "fraca"})
@@ -164,7 +200,7 @@ def main() -> int:
     assert status == 200, status
     print("[ok] senha antiga nao vale mais; nova entra")
 
-    # 8) logout
+    # 10) logout
     status, _, _ = call(auth, "/api/logout", {})
     assert status == 200, status
     status, _, _ = call(auth, "/api/stats")

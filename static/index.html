@@ -605,7 +605,7 @@ $('pwdForm').addEventListener('submit', async (e) => {
 /* ------------------------------------------------------------------ sair */
 
 $('logoutBtn').addEventListener('click', async () => {
-  try { await fetch('/api/logout', { method:'POST' }); } catch (e) {}
+  try { await fetch('/api/logout', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }); } catch (e) {}
   location.href = '/login';
 });
 

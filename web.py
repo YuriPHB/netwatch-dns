@@ -105,6 +105,17 @@ class NetWatchHandler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return {}
 
+    def _same_origin_json(self) -> bool:
+        """Barra POST disparado por outra origem (ex.: outra porta do mesmo PC)."""
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            return False
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        host = (self.headers.get("Host") or "").strip().lower()
+        return bool(host) and urlparse(origin.strip()).netloc.lower() == host
+
     def _unauthorized(self, api: bool) -> None:
         if api:
             self._json({"error": "nao autenticado"}, 401)
@@ -231,6 +242,11 @@ class NetWatchHandler(BaseHTTPRequestHandler):
             self._json({"error": "nao autenticado"}, 401)
             return
 
+        if not self._same_origin_json():
+            self._audit_once("post_bloqueado", f"origem ou tipo invalido em {path}", 60)
+            self._json({"error": "requisicao recusada"}, 403)
+            return
+
         if path == "/api/logout":
             token = self._cookies().get(COOKIE_NAME, "")
             self.store.delete_session(token_hash(token))
@@ -257,6 +273,12 @@ class NetWatchHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/reset":
+            password = str(self._read_json().get("password", ""))
+            stored = self.store.get_setting("password_hash")
+            if not stored or not verify_password(password, stored):
+                self.store.audit(self._ip(), "dados_apagados_falha", "senha atual incorreta", self._ua())
+                self._json({"ok": False, "error": "Senha atual incorreta."}, 403)
+                return
             self.store.reset()
             self.store.audit(self._ip(), "dados_apagados", "historico de consultas limpo", self._ua())
             self._json({"ok": True})
