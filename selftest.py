@@ -30,6 +30,71 @@ def build_query(name: str, qtype: int = 1, qid: int = 0x4242) -> bytes:
     return header + qname + struct.pack("!HH", qtype, 1)
 
 
+def build_reply(query: bytes, qid: int | None = None) -> bytes:
+    """Resposta mínima (QR=1, sem respostas) para a consulta dada."""
+    head = query[:2] if qid is None else struct.pack("!H", qid)
+    return head + struct.pack("!H", 0x8180) + query[4:]
+
+
+def check_forward_validation() -> None:
+    """_forward só repassa resposta do upstream certo e com o ID da consulta."""
+    upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    upstream.bind(("127.0.0.1", 0))
+    upstream.settimeout(3.0)
+    spoofer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    spoofer.bind(("127.0.0.1", 0))
+    client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    client.bind(("127.0.0.1", 0))
+    client.settimeout(0.3)
+    listen = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listen.bind(("127.0.0.1", 0))
+
+    proxy = DNSServer(
+        None, upstreams=("127.0.0.1",), timeout=1.0,
+        upstream_port=upstream.getsockname()[1],
+    )
+    proxy._sock = listen
+    query = build_query("banco.example", qid=0x1234)
+
+    def run_upstream(send_real: bool) -> None:
+        _, proxy_addr = upstream.recvfrom(4096)
+        # Forja vinda de outra origem, com o ID certo: o kernel deve descartar.
+        spoofer.sendto(build_reply(query) + b"FORJADA", proxy_addr)
+        # Mesma origem, ID errado: o _forward deve descartar.
+        upstream.sendto(build_reply(query, qid=0x9999) + b"IDERRADO", proxy_addr)
+        time.sleep(0.2)
+        if send_real:
+            upstream.sendto(build_reply(query) + b"REAL", proxy_addr)
+
+    def forward_and_collect(send_real: bool) -> tuple[list[bytes], float]:
+        worker = threading.Thread(target=run_upstream, args=(send_real,))
+        worker.start()
+        started = time.monotonic()
+        proxy._forward(query, client.getsockname())
+        elapsed = time.monotonic() - started
+        worker.join()
+        received = []
+        while True:
+            try:
+                received.append(client.recv(4096))
+            except socket.timeout:
+                break
+        return received, elapsed
+
+    try:
+        received, _ = forward_and_collect(send_real=True)
+        assert len(received) == 1 and received[0].endswith(b"REAL"), received
+        print("[ok] resposta forjada (outra origem) e ID errado descartados; so a real chega")
+
+        received, elapsed = forward_and_collect(send_real=False)
+        assert received == [], received
+        assert elapsed < 2.0, elapsed
+        print(f"[ok] sem resposta valida o cliente nao recebe nada (timeout em {elapsed:.1f}s)")
+    finally:
+        for s in (upstream, spoofer, client, listen):
+            s.close()
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -55,6 +120,8 @@ def main() -> int:
     parsed = parse_question(build_query("www.exemplo.com.br"))
     assert parsed == ("www.exemplo.com.br", "A"), parsed
     print("[ok] parser DNS:", parsed)
+
+    check_forward_validation()
 
     stored = hash_password(PASSWORD)
     assert stored.startswith("scrypt$") and PASSWORD not in stored

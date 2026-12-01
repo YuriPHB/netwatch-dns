@@ -79,6 +79,7 @@ class DNSServer:
         upstreams: tuple[str, ...] = ("1.1.1.1", "8.8.8.8"),
         dedupe_seconds: int = 45,
         timeout: float = 3.0,
+        upstream_port: int = 53,
     ):
         self.store = store
         self.host = host
@@ -86,6 +87,7 @@ class DNSServer:
         self.upstreams = upstreams
         self.dedupe_seconds = max(0, dedupe_seconds)
         self.timeout = timeout
+        self.upstream_port = upstream_port
 
         self._sock: socket.socket | None = None
         self._tcp_sock: socket.socket | None = None
@@ -234,7 +236,7 @@ class DNSServer:
     def _forward_tcp(self, data: bytes) -> bytes | None:
         for upstream in self.upstreams:
             try:
-                with socket.create_connection((upstream, 53), timeout=self.timeout) as conn:
+                with socket.create_connection((upstream, self.upstream_port), timeout=self.timeout) as conn:
                     conn.sendall(struct.pack("!H", len(data)) + data)
                     head = self._recv_exact(conn, 2)
                     if not head:
@@ -248,17 +250,29 @@ class DNSServer:
         return None
 
     def _forward(self, data: bytes, addr: tuple[str, int]) -> None:
-        upstream_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        upstream_sock.settimeout(self.timeout)
-        try:
-            for upstream in self.upstreams:
-                try:
-                    upstream_sock.sendto(data, (upstream, 53))
-                    response, _ = upstream_sock.recvfrom(4096)
-                    if self._sock is not None:
-                        self._sock.sendto(response, addr)
-                    return
-                except (socket.timeout, OSError):
-                    continue
-        finally:
-            upstream_sock.close()
+        if len(data) < 12:
+            return
+        query_id = data[:2]
+        for upstream in self.upstreams:
+            upstream_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                # Socket conectado: o kernel descarta datagramas de outra origem.
+                upstream_sock.connect((upstream, self.upstream_port))
+                upstream_sock.send(data)
+                deadline = time.monotonic() + self.timeout
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise socket.timeout
+                    upstream_sock.settimeout(remaining)
+                    response = upstream_sock.recv(4096)
+                    # Resposta de verdade: mesmo ID e bit QR ligado.
+                    if len(response) >= 12 and response[:2] == query_id and response[2] & 0x80:
+                        break
+                if self._sock is not None:
+                    self._sock.sendto(response, addr)
+                return
+            except (socket.timeout, OSError):
+                continue
+            finally:
+                upstream_sock.close()
