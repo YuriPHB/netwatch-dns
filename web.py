@@ -22,6 +22,7 @@ from auth import (
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 COOKIE_NAME = "nw_session"
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -32,6 +33,18 @@ SECURITY_HEADERS = {
         "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
     ),
 }
+
+
+def _csv_cell(value) -> str:
+    """Neutraliza fórmulas (CWE-1236): prefixa com apóstrofo o que a planilha avaliaria."""
+    text = "" if value is None else str(value)
+    if text.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
+
+
+def _csv_row(values) -> list[str]:
+    return [_csv_cell(v) for v in values]
 
 
 class NetWatchHandler(BaseHTTPRequestHandler):
@@ -194,7 +207,7 @@ class NetWatchHandler(BaseHTTPRequestHandler):
             writer.writerow(["data_hora", "ip", "acao", "detalhe", "dispositivo"])
             for row in self.store.audit_rows():
                 stamp = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
-                writer.writerow([stamp, row["ip"], row["action"], row["detail"], row["user_agent"]])
+                writer.writerow(_csv_row([stamp, row["ip"], row["action"], row["detail"], row["user_agent"]]))
             body = buf.getvalue().encode("utf-8-sig")
             self._send(200, body, "text/csv; charset=utf-8", {
                 "Content-Disposition": 'attachment; filename="netwatch-auditoria.csv"',
@@ -208,7 +221,7 @@ class NetWatchHandler(BaseHTTPRequestHandler):
             writer.writerow(["data_hora", "ip", "dispositivo", "host", "dominio", "tipo"])
             for row in self.store.export_rows():
                 stamp = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
-                writer.writerow([stamp, row["ip"], row["name"], row["host"], row["domain"], row["qtype"]])
+                writer.writerow(_csv_row([stamp, row["ip"], row["name"], row["host"], row["domain"], row["qtype"]]))
             body = buf.getvalue().encode("utf-8-sig")
             self._send(200, body, "text/csv; charset=utf-8", {
                 "Content-Disposition": 'attachment; filename="netwatch-log.csv"',
