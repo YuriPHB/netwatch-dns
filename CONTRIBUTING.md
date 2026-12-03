@@ -43,6 +43,14 @@ Padrões do código:
 - Suporte a DoH próprio, para capturar navegadores que ignoram o DNS do sistema.
 - Tradução da interface (EN/ES).
 
+## Checklist de qualidade
+
+- [ ] O teste `python selftest.py` passou.
+- [ ] O código compila com `python -m compileall -q .`.
+- [ ] Não foram enviados bancos, credenciais ou registros reais.
+- [ ] O README foi atualizado se o comportamento mudou.
+- [ ] A mudança mantém compatibilidade com as instalações existentes.
+
 ## Segurança
 
 Este projeto manipula dados sensíveis (histórico de navegação da rede). Ao contribuir:
