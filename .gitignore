@@ -26,3 +26,19 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Artefatos de compilacao, testes e distribuicao
+*.spec
+.pytest_cache/
+.coverage
+htmlcov/
+# Credenciais e configuracoes pessoais
+.env.*
+!.env.example
+# Backups locais, logs e temporarios
+backups/
+*.sqlite
+*.sqlite3
+*.tmp
+*.bak
+# Editores locais
