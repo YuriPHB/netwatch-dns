@@ -8,6 +8,13 @@ Monitor local que registra os **domínios** consultados pelos aparelhos da sua W
 
 Sem nuvem, sem conta, sem dependências externas: só Python 3.10+ e a biblioteca padrão.
 
+**Projeto independente:** focado em observação de consultas DNS. O produto integrado com bloqueio e diagnóstico está em [DNS Control Ultimate](https://github.com/YuriPHB/dns-control-pro).
+
+**Navegação:** [Segurança](SECURITY.md) · [Contribuições](CONTRIBUTING.md) · [Histórico de mudanças](CHANGELOG.md) · [Ecossistema](docs/ECOSSISTEMA.md) · [Licença MIT](LICENSE)
+
+> **Privacidade:** o NetWatch registra domínios consultados, não páginas específicas. Use somente em redes próprias ou administradas com autorização e não publique os bancos de dados.
+
+
 ## Telas
 
 | Painel | Auditoria de acesso |
