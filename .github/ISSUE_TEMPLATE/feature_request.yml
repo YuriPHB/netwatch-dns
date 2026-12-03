@@ -1,0 +1,25 @@
+name: Sugerir melhoria
+description: Proponha uma funcionalidade ou ajuste.
+title: "feat: "
+labels: []
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Necessidade
+      description: Que problema a melhoria resolveria?
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Solução sugerida
+    validations:
+      required: true
+  - type: checkboxes
+    id: autorizacao
+    attributes:
+      label: Segurança
+      options:
+        - label: A proposta não exige monitoramento ou varredura não autorizada de redes de terceiros.
+          required: true
