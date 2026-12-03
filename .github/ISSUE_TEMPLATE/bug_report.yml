@@ -1,0 +1,39 @@
+name: Relatar problema
+description: Informe um erro sem compartilhar dados sensíveis.
+title: "bug: "
+labels: []
+body:
+  - type: textarea
+    id: resumo
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o comportamento observado.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir?
+      description: Inclua passos sem expor IPs públicos, credenciais ou domínios privados.
+    validations:
+      required: true
+  - type: dropdown
+    id: ambiente
+    attributes:
+      label: Sistema operacional
+      options:
+        - Windows
+        - Linux
+        - Android (interface web)
+        - Outro
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Comportamento esperado
+  - type: textarea
+    id: logs
+    attributes:
+      label: Mensagens de erro (sem segredos)
+      description: Remova tokens, endereços e informações pessoais antes de enviar.
